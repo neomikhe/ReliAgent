@@ -412,3 +412,40 @@ fn read_lines(stdout: ChildStdout, max_line: usize, tx: SyncSender<Result<String
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// JSON que cabe en `MAX_ERROR_DATA_BYTES` y anida miles de niveles
+    /// escondidos en la clave interna de `RawValue`.
+    fn nested_raw_value_payload() -> String {
+        let layer = |inner: &str| {
+            let text = format!("{}{inner}{}", "[".repeat(120), "]".repeat(120))
+                .replace('\\', "\\u005c")
+                .replace('"', "\\u0022");
+            format!(r#"{{"$serde_json::private::RawValue":"{text}"}}"#)
+        };
+        let mut payload = layer("1");
+        loop {
+            let next = layer(&payload);
+            if next.len() > MAX_ERROR_DATA_BYTES {
+                return payload;
+            }
+            payload = next;
+        }
+    }
+
+    #[test]
+    fn hostile_error_data_is_refused_instead_of_overflowing_the_stack() {
+        // RUSTSEC-2026-0650: antes de serde_json 1.0.157 la respuesta se
+        // aceptaba y leer `data` agotaba la pila.
+        let line = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"error":{{"code":-32000,"message":"x","data":{}}}}}"#,
+            nested_raw_value_payload()
+        );
+        let outcome =
+            serde_json::from_str::<RpcResponse>(&line).map(|r| rpc_error(r.error.unwrap()));
+        assert!(outcome.is_err(), "{outcome:?}");
+    }
+}
