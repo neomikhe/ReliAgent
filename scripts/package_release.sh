@@ -10,8 +10,8 @@
 #   <out-dir>/reli[.exe]
 #   <out-dir>/python/          python-build-standalone runtime (scripts/pbs.lock)
 #                              with reliagent_python in its site-packages
-#   <out-dir>/README.md, LICENSE, SECURITY.md, KNOWN_ISSUES.md,
-#   <out-dir>/MODEL_SHA256.txt, <out-dir>/docs/
+#   <out-dir>/README.md, LICENSE, MODEL_SHA256.txt
+#   <out-dir>/docs/screenshots/  images used by the README
 #
 # `reli` finds <out-dir>/python next to itself, so the directory works as is
 # once extracted. The sidecar has no third-party dependencies: installing
@@ -132,11 +132,8 @@ rows.append(f"{info.name}/RECORD,,")
 write(info / "RECORD", "\n".join(rows) + "\n")
 PYEOF
 
-cp "${ROOT}/README.md" "${ROOT}/LICENSE" "${ROOT}/SECURITY.md" \
-   "${ROOT}/KNOWN_ISSUES.md" "${ROOT}/CHANGELOG.md" "${ROOT}/MODEL_SHA256.txt" "${OUT}/"
-copy_tracked docs "${OUT}/docs"
-# The README sends users to the Ollama audit (how to run Ollama offline).
-copy_tracked audits "${OUT}/audits"
+cp "${ROOT}/README.md" "${ROOT}/LICENSE" "${ROOT}/MODEL_SHA256.txt" "${OUT}/"
+copy_tracked docs/screenshots "${OUT}/docs/screenshots"
 
 # Owner keeps rwX, nobody else may write (tar, cp and the PBS archive may
 # have carried other modes). No-op on Windows file systems.

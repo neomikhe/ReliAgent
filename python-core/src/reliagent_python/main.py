@@ -75,7 +75,7 @@ RPC_LLM_ERROR = -32013
 _BACKENDS = ("ollama", "mock")
 
 # Versiones de Ollama cuyo comportamiento de red se ha comprobado
-# (audits/ollama_v<versión>.md). Otra versión funciona, pero se avisa.
+# (README, "Ollama"). Otra versión funciona, pero se avisa.
 AUDITED_OLLAMA_VERSIONS = ("0.31.2",)
 # Lo que responde en el puerto no es de confianza: solo se repite en la
 # terminal si tiene forma de versión.
@@ -127,7 +127,7 @@ def _warn_if_unaudited(version: str) -> None:
     shown = version if _VERSION_SHAPE.fullmatch(version) else "(unrecognised version string)"
     _log(
         f"warning: Ollama {shown} has not been audited by ReliAgent "
-        f"(audited: {', '.join(AUDITED_OLLAMA_VERSIONS)}); see audits/ in the repository"
+        f"(audited: {', '.join(AUDITED_OLLAMA_VERSIONS)}); see \"Ollama\" in the README"
     )
 
 

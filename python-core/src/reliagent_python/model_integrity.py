@@ -13,7 +13,7 @@ de cada inferencia se comprueba:
 
 Límites: esto verifica el archivo que el servidor *dice* usar, no autentica
 al proceso que escucha en el puerto; las capas de plantilla, system y
-parámetros no están fijadas. Ver KNOWN_ISSUES.md y docs/THREAT_MODEL.md.
+parámetros no están fijadas. Ver README, "Residual risks".
 
 `MODEL_SHA256.txt` en la raíz del repo es la copia pública de este pin; una
 prueba impide que diverjan.

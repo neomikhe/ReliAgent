@@ -12,7 +12,7 @@ type HmacSha256 = Hmac<Sha256>;
 
 /// Formato que escribe este código: cada acción son dos filas, `pending`
 /// (antes de ejecutar) y su resolución (`ok` / `error` / `rejected`, con
-/// `resolves` apuntando al `pending`). Ver docs/HASH_FORMAT.md §2.
+/// `resolves` apuntando al `pending`). Ver README, "Audit log format".
 pub const HASH_FORMAT_VERSION: u32 = 2;
 /// Formato anterior (una fila por acción, solo `ok` / `rejected`). Se sigue
 /// verificando, pero ya no se escribe.
@@ -525,7 +525,7 @@ mod tests {
         assert_eq!(log.unresolved_pending(), vec![6]);
     }
 
-    // --- Bytes firmados (contrato de HASH_FORMAT.md) -----------------------
+    // --- Bytes firmados (README, "Audit log format") -----------------------
 
     #[test]
     fn v1_payload_bytes_are_unchanged() {

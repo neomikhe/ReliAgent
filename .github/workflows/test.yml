@@ -30,7 +30,7 @@ concurrency:
 env:
   # uv itself, pinned like everything else (a release at least two weeks
   # old) and one whose checksum the pinned setup-uv knows, so the download
-  # is verified. Dependabot does not update these two: see docs/RELEASING.md.
+  # is verified. Dependabot does not update these two.
   UV_VERSION: "0.13.6"
   # The same CPython the release bundles (scripts/pbs.lock), managed by uv
   # (hash-checked download), not whatever the runner image has.

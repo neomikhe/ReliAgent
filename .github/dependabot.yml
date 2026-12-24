@@ -5,7 +5,7 @@
 #
 # Minor and patch updates arrive as one grouped PR per ecosystem; a major
 # update gets its own PR, so each breaking change is reviewed on purpose
-# (see docs/RELEASING.md).
+# (see the README, "Packaging").
 
 version: 2
 updates:

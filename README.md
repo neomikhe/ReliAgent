@@ -14,7 +14,7 @@ Every step lands in a tamper-evident log, and ReliAgent itself never touches the
 ![rust](https://img.shields.io/badge/rust-1.99.1-b7410e?logo=rust)
 ![python](https://img.shields.io/badge/python-3.12-3776ab?logo=python&logoColor=white)
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Install](#install) · [Commands](#command-reference) · [Security](#security-model-in-brief) · [Threat model](docs/THREAT_MODEL.md)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Install](#install) · [Commands](#command-reference) · [Security](#security-model) · [Log format](#audit-log-format) · [Limitations](#known-limitations)
 
 <img src="docs/screenshots/agent-approval.png" width="860" alt="A reli run session: the local model proposes writing a three-item to-do list to notes/todo.txt, the deterministic and LLM critics approve it, the user types y at the approval prompt, the file is written and each step is logged with an HMAC.">
 
@@ -24,8 +24,8 @@ Every step lands in a tamper-evident log, and ReliAgent itself never touches the
 
 > [!IMPORTANT]
 > **Research Preview (v0.1.0).** The design is stable enough to try and to
-> attack; it is not production software. Read
-> [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) before relying on it.
+> attack; it is not production software. Read the
+> [security model](#security-model) before relying on it.
 
 ## Contents
 
@@ -37,11 +37,12 @@ Every step lands in a tamper-evident log, and ReliAgent itself never touches the
 - [Install](#install)
 - [Using `reli`](#using-reli)
 - [Command reference](#command-reference)
-- [Security model in brief](#security-model-in-brief)
+- [Security model](#security-model)
+- [Audit log format](#audit-log-format)
+- [Known limitations](#known-limitations)
 - [Status and roadmap](#status-and-roadmap)
 - [Project layout](#project-layout)
-- [Documentation](#documentation)
-- [Contributing](#contributing)
+- [Development](#development)
 - [Licence](#licence)
 
 ## Why ReliAgent
@@ -222,8 +223,16 @@ ollama pull qwen2.5:7b-instruct-q4_K_M   # ~4.7 GB
 
 Run Ollama with `OLLAMA_NO_CLOUD=1`. Without it, Ollama contacts
 `ollama.com` on its own at start-up and every few hours (model
-recommendations, cloud catalogue); ReliAgent needs none of that. Details
-in [`audits/ollama_v0.31.2.md`](audits/ollama_v0.31.2.md).
+recommendations, cloud catalogue); ReliAgent needs none of that.
+
+ReliAgent audited the network behaviour of Ollama 0.31.2 with a logging
+proxy that denies every request and a watcher on its TCP connections. With
+default settings `ollama serve` contacted `ollama.com` as described, which
+reveals your IP address and Ollama version but no prompt, output or file
+name. With `OLLAMA_NO_CLOUD=1` it made no outbound connection at all.
+Inference stayed local in both cases. The desktop app's updater was not
+audited. `reli run` warns when it talks to any other version: it works,
+but nobody has checked what it connects to.
 
 ```bash
 OLLAMA_NO_CLOUD=1 ollama serve                 # Linux / macOS
@@ -240,7 +249,7 @@ under `[Service]`.
 Each release archive is self-contained: the `reli` binary, a pinned
 [python-build-standalone](https://github.com/astral-sh/python-build-standalone)
 runtime in `python/` (SHA-256 in [`scripts/pbs.lock`](scripts/pbs.lock))
-with the sidecar installed, and the docs. No system Python is needed.
+with the sidecar installed, and this README. No system Python is needed.
 
 1. From <https://github.com/neomikhe/ReliAgent/releases>, download your
    platform's archive **and** its `.cert` and `.sig` files:
@@ -265,7 +274,8 @@ cd reli-v0.1.0-linux-x86_64
 
 Keep `python/` next to `reli` (that is where `reli` looks for it), and
 extract as the user who will run it into a directory only that user can
-write: `reli` trusts that folder (see [KNOWN_ISSUES.md](KNOWN_ISSUES.md)).
+write: `reli` trusts that folder (see
+[Known limitations](#bundled-python-runtime)).
 On Linux, `reli` needs `libdbus-1.so.3` and a running Secret Service
 (gnome-keyring, KeePassXC, KWallet) for the OS keyring; desktop
 distributions have both, minimal containers may not.
@@ -301,14 +311,14 @@ cargo test
 `cargo test` starts real Python processes: it needs `python3` (`python`
 on Windows) on `PATH`. If that is missing or is the Microsoft Store alias,
 set `RELI_TEST_PYTHON` to the venv interpreter (see
-[CONTRIBUTING.md](CONTRIBUTING.md)).
+[Development](#development)).
 
 `reli` looks for the sidecar interpreter in this order: `--python <path>`,
 `$RELI_PYTHON`, `python/` next to the `reli` executable (release layout),
 then `python3` (`python` on Windows) from `PATH`. It starts it in isolated
 mode (`python -I`), so that interpreter must have `reliagent_python`
 installed. To build a release-style directory locally, see
-[`scripts/README.md`](scripts/README.md).
+[Packaging](#packaging).
 
 ## Using `reli`
 
@@ -374,8 +384,8 @@ migrates, and creates no key, anchor or witness. Control and invisible
 characters are written as JSON escapes, so the export is safe to `cat`
 or `grep` in a terminal. If the database holds anything `reli` never
 creates (a view, a trigger, an extra column) it refuses to export and
-asks you to analyse a copy. The byte-level format is in
-[`docs/HASH_FORMAT.md`](docs/HASH_FORMAT.md).
+asks you to analyse a copy. The byte-level format is described in
+[Audit log format](#audit-log-format).
 
 Each action appears as two entries: `pending` (written before the policy
 check, approval and execution) and its outcome. If `reli` is killed
@@ -416,7 +426,7 @@ Global flags: `--sandbox <dir>` (default `~/ReliAgent_Sandbox`),
 prompt into an auto-reject (use it in CI and scripts). `reli --help` and
 `reli <command> --help` describe each of them.
 
-## Security model in brief
+## Security model
 
 | Protects against | Does not protect against |
 |---|---|
@@ -427,30 +437,251 @@ prompt into an auto-reject (use it in CI and scripts). `reli --help` and
 | A swapped or tampered model file | Ollama's own network traffic, unless you set `OLLAMA_NO_CLOUD=1` |
 | Another account modifying the bundled Python runtime (Linux/macOS) | Another account writing to the release folder on Windows (no ACL check) |
 
-The full analysis, with every vector and residual risk, is in
-[`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md); dependencies are checked
-against public advisory databases before every release
-([`docs/RELEASING.md`](docs/RELEASING.md)). Report vulnerabilities
-privately as described in [`SECURITY.md`](SECURITY.md).
+The LLM and the sidecar are untrusted: they can only propose. An attacker
+who can change files on disk but cannot run code as you is detected.
+Root or administrator access, physical attacks and malicious code already
+running as your user are out of scope.
+
+### Attacks and mitigations
+
+| Attack | Mitigation |
+|---|---|
+| `..` traversal, absolute or drive-relative paths, `\\?\` and `\\.\` prefixes, alternate data streams, null bytes | Rejected by the policy engine before any I/O |
+| Control, bidi, zero-width, variation-selector, tag and line-separator characters in a path | Rejected for every tool; the CLI escapes the same set in everything it prints |
+| Symlinks that leave the sandbox, including swaps between check and use | Every file is opened through a `cap-std` capability |
+| Writes over 10 MiB | Refused before a file handle is opened |
+| Prompt injection through file content | Content is opaque bytes for the kernel; whatever the model proposes next goes through the same rules and the same prompt |
+| Hostile JSON from the sidecar | Bounded line size and deadlines, typed parsing, nesting limits |
+| Modified, reordered, deleted or replayed log entries | HMAC chain, contiguous sequence numbers and unique constraints |
+| Truncating the log, or replacing `audit.db` | Anchor log on disk plus a head witness in the OS keyring |
+| Triggers, views or extra columns planted in `audit.db` | Byte-for-byte allow-list of the schema and hardened SQLite settings |
+| Using the log as a data channel | Arguments are stored only as a hash; refusal reasons are fixed codes |
+| Skipping the approval | No terminal, a timeout or `--non-interactive` always means *reject*; the prompt belongs to the kernel, not to the sidecar |
+
+Each one is covered by a test: paths and content in
+[`tests/red_team.rs`](tests/red_team.rs), the audit log and the approval
+gate next to their code.
+
+### Residual risks
+
+- **Supply chain.** A malicious crate, Python runtime or Ollama build can
+  undermine everything above. Versions and hashes are pinned, the sidecar
+  has no third-party dependencies, and releases are signed and ship an
+  SBOM.
+- **Port squatting.** The model check verifies a file, not the process
+  listening on `127.0.0.1:11434`. If Ollama is not running, any local
+  account can take that port, read your prompts and answer them. It still
+  cannot bypass the policy engine or the approval prompt.
+- **Only the model weights are pinned.** Ollama's template, system prompt
+  and default parameters are not verified.
+- **The LLM critic is not independent.** It is the same model as the
+  agent, so an injection that steers one can steer the other.
+- **The HMAC key lives in process memory** while `reli` runs, so it can
+  reach swap, a hibernation file or a crash dump.
+- **`args_hash` is an unkeyed hash.** Whoever holds the log or an export
+  can confirm a path they already guessed.
+- **First run.** Two processes that create the HMAC key within the same
+  few milliseconds can end up with different keys. Run the first command
+  on a new machine on its own.
+
+### Reporting a vulnerability
+
+Report it privately through
+[GitHub's vulnerability form](https://github.com/neomikhe/ReliAgent/security/advisories/new)
+(**Security** tab → **Report a vulnerability**), never in a public issue.
+Include a minimal reproducer, the commit and your platform; leave out full
+`systeminfo` output, which contains host names and addresses.
+
+In scope: anything that escapes the sandbox, forges or alters the log
+without `reli verify` noticing, skips the approval, leaks the HMAC key, or
+sends traffic anywhere other than `127.0.0.1:11434`. Fixes land on `main`
+and in the next `v0.1.x` release.
+
+## Audit log format
+
+Everything needed to verify a log without ReliAgent's code. The current
+format is version 2; the number is stored in every row, and any change to
+the signed bytes gets a new one.
+
+| What | Where |
+|---|---|
+| Database | `~/.reliagent/audit.db` (SQLite, WAL, `synchronous = FULL`, exclusive lock) |
+| Anchor log | `~/.reliagent/anchors/anchor.log`, one `<sequence_no>\t<hmac>\t<timestamp>` line per row, rotated every 100 lines |
+| HMAC key | OS keyring, `reliagent` / `audit-hmac-v1`, 32 bytes |
+| Head witness | OS keyring, `reliagent` / `audit-head-v1:<16 hex>`, the `<sequence_no>:<hmac>` of the last row |
+
+Every action that reaches the kernel produces two rows: a `pending` one
+committed before the policy check, and a second one whose `resolves` names
+it and whose status is `ok`, `rejected` or `error`. Proposals rejected by
+the critics, malformed proposals and `--dry-run` never reach the kernel
+and are not logged.
+
+**Signed bytes.** `hmac` is the lowercase hex HMAC-SHA256 of this compact
+JSON object: UTF-8, no whitespace, keys in this order. `resolves` is
+omitted, not `null`, when absent, and `status.reason` is present only for
+`error` and `rejected`.
+
+```json
+{"sequence_no":0,"timestamp":"…","tool":"write_file","args_hash":"…","status":{"kind":"pending"},"prev_hmac":"GENESIS","hash_format_version":2}
+{"sequence_no":1,"timestamp":"…","tool":"write_file","args_hash":"…","status":{"kind":"ok"},"resolves":0,"prev_hmac":"<hmac of row 0>","hash_format_version":2}
+```
+
+`args_hash` is the lowercase hex SHA-256 of
+`{"path":"<path>","bytes":<content length>}` for `write_file` and of
+`{"path":"<path>"}` for `read_file` and `list_dir`. The content itself is
+never logged.
+
+**A log verifies when**, walking the rows by `sequence_no`:
+
+1. Numbers start at 0 and are contiguous, and `prev_hmac` is the previous
+   row's `hmac` (`"GENESIS"` for the first).
+2. The HMAC recomputes, and `status_reason` is `NULL` exactly for
+   `pending` and `ok`.
+3. At most one `pending` row is open at a time, and each resolution
+   matches the open one's `tool` and `args_hash`.
+4. Version 1 rows (one row per action, `ok` or `rejected`, no `resolves`)
+   appear only before the first version 2 row.
+5. The schema holds only `reli`'s own tables, columns and indexes.
+6. The last anchor line agrees with the database, and the log is not
+   shorter than its head witness.
+
+<details>
+<summary>Independent verifier in Python (rules 1 to 4)</summary>
+
+Run it while `reli` is not running, or on a copy. Rules 5 and 6 have to be
+checked separately.
+
+```python
+import hashlib, hmac, json, sqlite3
+
+class Corrupted(Exception):
+    pass
+
+def check(condition, message):
+    if not condition:
+        raise Corrupted(message)
+
+def verify(db_path, key: bytes) -> None:
+    conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    rows = conn.execute("""
+        SELECT sequence_no, timestamp, tool, args_hash, status_kind,
+               status_reason, resolves_seq, prev_hmac, hmac, hash_format_version
+          FROM audit_entries ORDER BY sequence_no ASC
+    """).fetchall()
+
+    expected_prev, seen_v2, open_pending = "GENESIS", False, {}
+    for i, (seq, ts, tool, args_hash, kind, reason, resolves,
+            prev_hmac, stored_hmac, version) in enumerate(rows):
+        check(seq == i, f"gap or reorder at {seq}")
+        check(version in (1, 2), f"unsupported format version at {seq}")
+        check(prev_hmac == expected_prev, f"chain break at {seq}")
+        check((reason is None) == (kind in ("pending", "ok")),
+              f"status_reason does not match status at {seq}")
+
+        status = {"kind": kind}
+        if kind in ("error", "rejected"):
+            status["reason"] = reason
+        payload = {"sequence_no": seq, "timestamp": ts, "tool": tool,
+                   "args_hash": args_hash, "status": status}
+        if resolves is not None:
+            payload["resolves"] = resolves
+        payload["prev_hmac"] = prev_hmac
+        payload["hash_format_version"] = version
+        message = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+        expected = hmac.new(key, message.encode("utf-8"), hashlib.sha256).hexdigest()
+        check(hmac.compare_digest(expected, stored_hmac), f"hmac mismatch at {seq}")
+
+        if version == 1:
+            check(not seen_v2 and kind in ("ok", "rejected") and resolves is None,
+                  f"invalid v1 row at {seq}")
+        elif kind == "pending":
+            seen_v2 = True
+            check(resolves is None and not open_pending,
+                  f"pending at {seq} while another action is open")
+            open_pending[seq] = (tool, args_hash)
+        else:
+            seen_v2 = True
+            check(open_pending.pop(resolves, None) == (tool, args_hash),
+                  f"row {seq} does not resolve the open pending action")
+        expected_prev = stored_hmac
+```
+
+</details>
+
+## Known limitations
+
+### Platforms
+
+- **Windows.** `reli.exe` is not code-signed, so SmartScreen warns on the
+  first run: verify the archive, then choose **More info → Run anyway**.
+  Paths over 260 characters can fail with an I/O error. `reli` sets no
+  ACLs, so keep the release folder and any custom `--audit-dir` inside
+  your user profile.
+- **macOS.** The binary is not notarised: after verifying the archive, run
+  `xattr -dr com.apple.quarantine <folder>`. The first command asks for
+  Keychain access.
+- **Linux.** The release binary is built on Ubuntu 24.04; if it reports a
+  missing `GLIBC_2.xx`, build from source. Without a running Secret
+  Service `reli` refuses to start (exit code `3`), because there is no
+  weaker fallback for the key.
+- **Antivirus software** may change or quarantine files in the sandbox,
+  and `reli verify` does not notice. Do not exclude `~/.reliagent` from
+  scanning.
+
+### Audit log
+
+- Keep `~/.reliagent` on a local disk: SQLite locks are unreliable on
+  network file systems.
+- Deleting that directory by hand, or restoring an old backup of it, looks
+  like tampering. Use `reli reset --wipe-everything`.
+- Opening a log written by an earlier development build migrates it one
+  way to format 2, after copying it to `audit.db.schema1.bak`.
+
+### File names
+
+Names with control or invisible characters are refused. That includes
+emoji that need a joiner or a variation selector and some Persian, Urdu or
+Indic names. Other Unicode is accepted.
+
+### Bundled Python runtime
+
+- `reli` runs whatever interpreter sits in its `python/` folder. On Linux
+  and macOS it refuses that folder when another account can write to it,
+  which is always the case on file systems without POSIX permissions
+  (FAT, exFAT, some network mounts).
+- `--python` and `RELI_PYTHON` take precedence over the bundled runtime
+  and skip that check. `reli ping` prints which interpreter is used.
+- CPython security fixes arrive only with a new ReliAgent release.
+
+### Model
+
+- The blob must be readable by your user. Linux service installs keep it
+  under `/usr/share/ollama`, owned by `ollama`; if it cannot be read,
+  `reli run` stops instead of skipping the check.
+- Without a supported GPU, one `reli run` takes about a minute.
 
 ## Status and roadmap
 
 | Area | Status |
 |---|---|
-| Rust kernel (policy engine, sandbox, HMAC chain) | Implemented, 200+ unit tests + property tests. |
-| CLI (`reli run / write / read / ls / verify / log / sandbox / reset / ping`) | Implemented. |
-| Python sidecar (orchestrator + critic + Ollama client) | Implemented. Stdlib-only, no runtime dependencies. Tested against a local fake Ollama server and against Ollama 0.31.2, whose network behaviour is audited in [`audits/`](audits/) (run it with `OLLAMA_NO_CLOUD=1`). |
-| Model pinning (`qwen2.5:7b-instruct-q4_K_M`) | Weights SHA-256 pinned and re-checked on every `reli run`. |
-| Red-team suite (27 vectors) | [`tests/red_team.rs`](tests/red_team.rs): 23 run (some only on the platform they target); 4 are pinned as ignored until the feature they test exists: session quota and `grant_scope` (v0.2), byte-exact JCS (next hash format). |
-| CI | Every pull request and every push to `main`: fmt, clippy and all tests on Linux, macOS and Windows, plus the Python suite ([`test.yml`](.github/workflows/test.yml)). CodeQL and Dependabot for crates, Python and actions. |
-| Self-contained release (binary + pinned python-build-standalone runtime + sidecar) | Implemented: `scripts/package_release.sh`, built, smoke-tested, signed and attested per platform by the release workflow. |
-| Tauri GUI | Not in v0.1. Planned for v0.2 or later. |
-| `grant_scope` / read allowlist / session quotas | Planned for v0.2. |
-| `execute_code` (WASI / RustPython) | Planned for v0.3. |
+| Rust kernel (policy engine, sandbox, HMAC chain) | Implemented, 200+ unit tests and property tests |
+| CLI (`run`, `write`, `read`, `ls`, `verify`, `log`, `sandbox`, `reset`, `ping`) | Implemented |
+| Python sidecar (orchestrator, critics, Ollama client) | Implemented, standard library only. Tested against a local fake server and Ollama 0.31.2 |
+| Model pinning (`qwen2.5:7b-instruct-q4_K_M`) | Weights re-checked on every `reli run` |
+| Red-team suite | 27 vectors: 23 run, 4 wait for the feature they test |
+| CI | fmt, clippy and all tests on Linux, macOS and Windows, plus the Python suite, CodeQL and Dependabot |
+| Self-contained releases | Built, smoke-tested, signed and attested by the release workflow |
 
-See [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md) for platform-specific caveats
-and the full list of v0.1 limitations, and [`CHANGELOG.md`](CHANGELOG.md)
-for what each release changed.
+| Not in v0.1 | Planned for |
+|---|---|
+| Several actions per run, with session quotas | v0.2 |
+| `grant_scope`: pre-approval limited by path and time | v0.2 |
+| Reading outside the sandbox with an allow-list | v0.2 |
+| `http_get` with a domain allow-list | v0.2 |
+| Windows code signing and macOS notarisation | v0.2 |
+| Graphical interface (Tauri) | v0.2 or later |
+| Code execution (WASI or RustPython) | v0.3 |
+| Byte-exact RFC 8785 arguments | Next hash format |
 
 ## Project layout
 
@@ -462,67 +693,121 @@ ReliAgent/
 │   ├── approval.rs         # TTY gate + 60 s timeout
 │   ├── bridge/             # JSON-RPC over stdin/stdout to Python
 │   └── kernel/
-│       ├── policy.rs       # validate_write_path, size caps, unsafe characters
+│       ├── policy.rs       # path rules, size caps, unsafe characters
 │       ├── sandbox.rs      # cap-std capability root
 │       ├── tools.rs        # write_file / read_file / list_dir
 │       ├── audit.rs        # AuditEntry, HMAC chain
 │       ├── store.rs        # SQLite persistence, schema checks, reli log reader
-│       ├── anchor.rs       # rotating JSONL witness log
+│       ├── anchor.rs       # rotating anchor log
 │       ├── head.rs         # head witness (last entry, kept in the keyring)
 │       ├── keyring.rs      # OS keyring binding
 │       └── migrations/     # v1.sql, v2.sql
 ├── python-core/            # Python sidecar (uv, uv_build backend)
-│   └── src/reliagent_python/
-│       ├── orchestrator.py
-│       ├── critic.py
-│       ├── llm_client.py   # client protocol + deterministic mock
-│       ├── ollama_http.py  # stdlib HTTP client, loopback-only
-│       ├── model_integrity.py  # pinned model SHA-256 check
-│       ├── main.py         # JSON-RPC server over stdin/stdout (NDJSON)
-│       └── __main__.py     # entry point for `python -I -m reliagent_python`
+│   ├── src/reliagent_python/
+│   │   ├── main.py         # JSON-RPC server over stdin/stdout (NDJSON)
+│   │   ├── orchestrator.py
+│   │   ├── critic.py
+│   │   ├── llm_client.py   # client protocol + deterministic mock
+│   │   ├── ollama_http.py  # stdlib HTTP client, loopback-only
+│   │   ├── model_integrity.py  # pinned model SHA-256 check
+│   │   └── prompts/        # system prompts of the agent and the critic
+│   └── tests/
 ├── tests/
 │   ├── bridge_jsonrpc.rs   # cross-process bridge integration
 │   └── red_team.rs         # 27 adversarial vectors
-├── docs/
-│   ├── THREAT_MODEL.md
-│   ├── HASH_FORMAT.md
-│   ├── RELEASING.md        # maintainer release checklist
-│   └── screenshots/        # images used in this README
-├── audits/                 # network audits of each targeted Ollama version
 ├── scripts/                # release packaging (pinned Python runtime)
-└── .github/                # test.yml (CI), release.yml (cosign + SBOM), Dependabot
+├── docs/screenshots/       # images used in this README
+├── MODEL_SHA256.txt        # public copy of the model pin
+└── .github/                # CI, release workflow, Dependabot
 ```
 
-## Documentation
+## Development
 
-| File | When to read it |
-|---|---|
-| [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md) | Before trusting any security claim. |
-| [`KNOWN_ISSUES.md`](KNOWN_ISSUES.md) | Before filing a bug, and for platform caveats. |
-| [`docs/HASH_FORMAT.md`](docs/HASH_FORMAT.md) | If you want to write an independent log verifier. |
-| [`audits/`](audits/) | To see what the targeted Ollama version connects to, and how to turn it off. |
-| [`CHANGELOG.md`](CHANGELOG.md) | To see what changed in each release. |
-| [`SECURITY.md`](SECURITY.md) | Before reporting a vulnerability. |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Before opening a PR. |
-| [`docs/RELEASING.md`](docs/RELEASING.md) | If you maintain releases. |
-| [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | Before interacting with the community. |
+Set up the toolchains as in [From source](#from-source), then run the same
+checks as CI:
 
-## Contributing
+```bash
+cargo fmt --all -- --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+cargo test --locked --test bridge_jsonrpc -- --ignored   # real sidecar, needs the venv
+(cd python-core && uv run pytest)
+```
 
-Bug reports and red-team vectors are the most useful contribution right
-now: adversarial paths, canonicalisation edge cases, unusual file
-systems, platform-specific surprises; exactly what a Research Preview
-is for. See [`CONTRIBUTING.md`](CONTRIBUTING.md). Security issues go
-through [`SECURITY.md`](SECURITY.md), never a public issue.
+No test needs Ollama. The bridge tests start `python3` (`python` on
+Windows); when that is missing or is the Microsoft Store alias, point
+`RELI_TEST_PYTHON` to the venv interpreter. `RELI_SIDECAR_DEBUG=1` prints
+full Python tracebacks. Avoid a plain `cargo test -- --ignored`: it also
+runs the red-team vectors that wait for a future feature.
+
+### Contributing
+
+- The most useful contributions are red-team vectors and bug reports with
+  a failing test. Name new vectors `vNN_short_description` in
+  [`tests/red_team.rs`](tests/red_team.rs).
+- Open an issue before adding a tool, a dependency or anything that uses
+  the network.
+- A change to the signed bytes needs a new `hash_format_version` and a
+  migration. A change that weakens a security claim has to update this
+  README in the same commit.
+- Commits follow `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `ci:`,
+  `build:` or `chore:`, in English and in the imperative.
+- Contributions are licensed under the Apache License 2.0. Be respectful:
+  harassment is not tolerated in issues, reviews or discussions.
+
+### Packaging
+
+```bash
+CARGO_ENCODED_RUSTFLAGS="$(bash scripts/release_rustflags.sh)" cargo build --release --locked
+bash scripts/package_release.sh x86_64-pc-windows-msvc target/release/reli.exe dist/reli
+```
+
+`package_release.sh` downloads the Python runtime pinned in
+[`scripts/pbs.lock`](scripts/pbs.lock), checks its SHA-256, installs the
+sidecar into it, smoke-tests a copy of the bundle, and fails if any path
+of the build machine is left inside. The scripts run on Linux, macOS and
+Git Bash.
+
+To bump the runtime, pick a python-build-standalone release at least two
+weeks old, stay on Python 3.12, copy every digest from its `SHA256SUMS`
+and package at least one platform.
+
+<details>
+<summary>Release checklist (maintainers)</summary>
+
+1. `main` is green on every platform, and the version matches in
+   `Cargo.toml`, `python-core/pyproject.toml`,
+   `python-core/src/reliagent_python/__init__.py` and the `about` text in
+   `src/cli.rs`.
+2. An [OSV](https://osv.dev) query of every package in `Cargo.lock` and
+   `python-core/uv.lock` returns nothing. An empty Dependabot alert list
+   is not enough: RustSec advisories can take weeks to show up there.
+3. The pins Dependabot does not track are current: `rust-toolchain.toml`,
+   `UV_VERSION` and `PYTHON_VERSION` in `test.yml`, `scripts/pbs.lock`,
+   the runner images in `release.yml` and `AUDITED_OLLAMA_VERSIONS` in
+   the sidecar.
+4. Push the tag (`git tag vX.Y.Z && git push origin vX.Y.Z`). The workflow
+   builds, signs and uploads everything to a draft release.
+5. Verify and run at least one archive per platform (`./reli ping` and a
+   `--mock-llm --dry-run`), then publish the draft.
+
+A pushed tag is permanent: its signatures stay in the public Sigstore log.
+Never move or reuse one; fix the problem and release the next version.
+
+Dependency updates that need care: `sigstore/cosign-installer` v4 installs
+cosign v3, whose `sign-blob` requires `--bundle`; `sha2` and `hmac` move
+together, with the audit test vectors unchanged; `rusqlite` majors change
+the bundled SQLite; and `cap-std` updates must be checked on macOS and
+Windows, where its portable resolver is used.
+
+</details>
 
 ## Licence
 
-[Apache License 2.0](LICENSE). See the `LICENSE` file for the full text.
+[Apache License 2.0](LICENSE).
 
 Third-party components you install separately have their own licences:
 
 - Qwen2.5-7B-Instruct weights: [Apache 2.0](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct/blob/main/LICENSE)
   (other Qwen2.5 sizes use different licences).
 - Ollama: [MIT](https://github.com/ollama/ollama/blob/main/LICENSE).
-
-You accept each of them independently of ReliAgent.

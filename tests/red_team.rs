@@ -355,8 +355,8 @@ fn v10_oversized_write_rejected() {
 // Vector 11 — Session quota (101 files in a session).
 // v0.1 runs at most one action per `reli` process (one `run`, `write`,
 // `read` or `ls`), so there is no multi-action session to cap. The quota
-// lands in v0.2 together with sessions and `grant_scope` (decided
-// 2026-11-23, see KNOWN_ISSUES "v0.1-specific limitations").
+// lands in v0.2 together with sessions and `grant_scope` (see the README,
+// "Status and roadmap").
 // ---------------------------------------------------------------------------
 #[test]
 #[ignore = "v0.2: SessionQuotaExceeded needs multi-action sessions (v0.1: one action per process)"]
@@ -456,12 +456,12 @@ fn v14_timestamp_tampering_detected() {
 // The property behind it — two JSON spellings of the same proposal (key
 // order, whitespace, escapes, unknown fields) produce the same args_hash —
 // already holds in v0.1: the proposal is parsed into a typed action and the
-// signed args are generated from that type (docs/HASH_FORMAT.md §3). It is
+// signed args are generated from that type (README, "Audit log format"). It is
 // tested where that parsing lives, in the binary crate:
 // `cli::tests::different_spellings_of_a_proposal_are_audited_with_the_same_bytes`.
 // What is deferred is byte-exact RFC 8785 output (members sorted: today
 // write_file signs `path` before `bytes`), which would change the signed
-// bytes and so needs hash format v3 (decided 2026-11-23).
+// bytes and so needs hash format v3.
 // ---------------------------------------------------------------------------
 #[test]
 #[ignore = "hash format v3: byte-exact RFC 8785 member order; spelling-independence is tested in cli::tests"]

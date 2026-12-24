@@ -276,6 +276,6 @@ jobs:
             Extract as the user who will run `reli`, into a directory only that
             user can write: `reli` trusts the `python/` next to it.
 
-            See [`docs/THREAT_MODEL.md`](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/docs/THREAT_MODEL.md)
-            and [`KNOWN_ISSUES.md`](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/KNOWN_ISSUES.md)
+            Read the [security model](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#security-model)
+            and the [known limitations](https://github.com/${{ github.repository }}/blob/${{ github.ref_name }}/README.md#known-limitations)
             before deploying.

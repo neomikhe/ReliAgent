@@ -330,7 +330,7 @@ fn check_owner_and_mode(entries: &[TrustEntry], owner: u32) -> Result<(), String
 /// Comprueba el `python/` incluido antes de confiar en él, frente al dueño
 /// del ejecutable de `reli` (ver `bundle_entries`). En Windows las ACL no se
 /// comprueban: el directorio del release forma parte de la base de
-/// confianza (ver docs/THREAT_MODEL.md).
+/// confianza (ver README, "Known limitations").
 #[cfg(unix)]
 fn check_bundle_trust(exe_dir: &Path) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
@@ -906,7 +906,7 @@ enum Action {
 }
 
 /// Argumentos que se registran (y hashean) en el log. Mismas formas que
-/// antes de la fase 2, para que el `args_hash` de una acción no cambie.
+/// en el formato v1, para que el `args_hash` de una acción no cambie.
 #[derive(Serialize)]
 #[serde(untagged)]
 enum AuditArgs<'a> {
@@ -1949,7 +1949,7 @@ mod tests {
 
     #[test]
     fn audit_args_keep_the_v1_shapes() {
-        // Mismos bytes que antes de la fase 2: el args_hash de una acción
+        // Mismos bytes que en el formato v1: el args_hash de una acción
         // no cambia por el refactor.
         let json = |a: &Action| serde_json::to_string(&a.audit_args()).unwrap();
         assert_eq!(
@@ -1993,10 +1993,10 @@ mod tests {
 
     #[test]
     fn different_spellings_of_a_proposal_are_audited_with_the_same_bytes() {
-        // La propiedad por la que se eligió JCS (Ronda 2): el args_hash no
+        // La propiedad por la que se eligió JCS: el args_hash no
         // depende de cómo escriba el JSON el modelo. Se cumple porque la
         // propuesta se convierte en un tipo y los args firmados se generan
-        // desde él (HASH_FORMAT.md §3), no desde el texto recibido.
+        // desde él (README, "Audit log format"), no desde el texto recibido.
         let spellings = [
             r#"{"tool":"write_file","args":{"path":"notes/a.txt","content":"hola"}}"#,
             r#"{ "args" : { "content" : "hola", "path" : "notes/a.txt" }, "tool" : "write_file" }"#,
